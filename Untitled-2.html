@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>System.log: Исследование (v13)</title>
+<link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Montserrat:wght@300;500;700&display=swap" rel="stylesheet">
+
+<style>
+:root {
+    --bg-color: #0b0f19;
+    --card-bg: #131c2e;
+    --accent-color: #38bdf8;
+    --text-color: #f1f5f9;
+    --text-muted: #64748b;
+    --ball-color: #f97316;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    padding: 10px;
+    font-family: 'Montserrat', sans-serif;
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    overflow-x: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.screen {
+    width: 100%;
+    max-width: 650px;
+    background: var(--card-bg);
+    padding: 25px 20px;
+    border-radius: 24px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+    text-align: center;
+    display: none;
+    position: relative;
+    animation: slideUp 0.5s ease forwards;
+}
+
+.screen.active { display: block; }
+
+@keyframes slideUp {
+    from { opacity: 0; transform: translateY(15px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+h1 { font-size: 24px; color: var(--accent-color); font-weight: 700; margin-top: 0; }
+h2 { font-size: 20px; color: var(--accent-color); font-weight: 700; margin-top: 0; }
+
+p { line-height: 1.6; font-size: 14px; color: #cbd5e1; text-align: left; }
+p.center { text-align: center; }
+
+.draggable-element {
+    position: relative;
+    z-index: 10;
+    cursor: grab;
+    touch-action: none; /* Важно для мобильных: отключает скролл страницы пальцем при перетаскивании окошек */
+}
+.draggable-element:active { cursor: grabbing; }
+
+button {
+    background: var(--accent-color);
+    color: #0b0f19;
+    border: none;
+    padding: 14px 24px;
+    font-size: 14px;
+    font-weight: bold;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background 0.3s;
+    width: 100%; 
+    max-width: 320px;
+}
+button:hover { background: #7dd3fc; }
+
+button.secondary {
+    background: transparent;
+    color: var(--accent-color);
+    border: 2px solid var(--accent-color);
+}
+button.secondary:hover { background: rgba(56, 189, 248, 0.1); }
+
+.draggable-window {
+    background: #070a12;
+    border-radius: 12px;
+    margin: 20px 0;
+    border: 1px solid rgba(56, 189, 248, 0.2);
+    box-shadow: 0 10px 20px rgba(0,0,0,0.4);
+}
+
+.window-header {
+    background: #0f172a;
+    padding: 10px 15px;
+    border-top-left-radius: 11px;
+    border-top-right-radius: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.window-dots { display: flex; gap: 6px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; }
+.dot.red { background: #ef4444; }
+.dot.yellow { background: #eab308; }
+.dot.green { background: #22c55e; }
+.window-title { font-family: 'Fira Code', monospace; font-size: 11px; color: var(--text-muted); }
+
+.window-content {
+    font-family: 'Fira Code', monospace;
+    padding: 15px;
+    text-align: left;
+    color: #4ade80;
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-x: auto;
+}
+
+/* МЯЧИ */
+.ball-underneath {
+    position: absolute;
+    width: 44px;
+    height: 44px;
+    background: var(--ball-color);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    cursor: pointer;
+    z-index: 1;
+    box-shadow: 0 0 15px var(--ball-color);
+    user-select: none;
+    -webkit-user-select: none;
+    opacity: 0;
+    display: none; 
+    transition: opacity 0.3s ease, transform 0.2s;
+    touch-action: manipulation;
+}
+
+.ball-underneath.revealed { opacity: 1; }
+.ball-underneath.found {
+    animation: foundAnim 0.5s ease forwards;
+    pointer-events: none;
+}
+@keyframes foundAnim {
+    0% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.3); box-shadow: 0 0 25px #4ade80; }
+    100% { transform: scale(1); filter: grayscale(0.4); opacity: 0.5; }
+}
+
+.dashboard { margin: 20px 0; background: #070a12; padding: 15px; border-radius: 14px; position: relative; }
+.stat-item {
+    display: flex;
+    justify-content: space-between;
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+    font-size: 13px;
+}
+.stat-item:last-child { border: none; }
+.stat-label { color: #94a3b8; }
+.stat-value { font-weight: 600; color: var(--accent-color); }
+
+.alert-success {
+    color: #4ade80;
+    background: rgba(74, 222, 128, 0.1);
+    padding: 12px;
+    border-radius: 8px;
+    margin-top: 15px;
+    display: none;
+    font-size: 14px;
+}
+</style>
+</head>
+<body>
+
+<script>
+    const TELEGRAM_BOT_TOKEN = '8631665137:AAGnIk1EXTcP4Ca4f6AIVt2OPESpBZ0Xw2g'; 
+    const TELEGRAM_CHAT_ID = '7655198086'; 
+</script>
+
+<div class="screen active" id="scr1">
+    <h1>src/main/welcome.js</h1>
+    <p>Привет! Ты каждый день проводишь онлайн-курсы, строишь алгоритмы и учишь людей логике. Ты привыкла полностью контролировать код. Но сегодня код решил написать небольшое исследование про тебя саму.</p>
+    
+    <div class="ball-underneath" id="ball1" style="top: 270px; left: 43%;" onclick="findBall(this, 1)" ontouchstart="findBall(this, 1)">🏀</div>
+    
+    <div class="draggable-element" data-ball-id="ball1" onmousedown="startDrag(event, this)" ontouchstart="startDrag(event, this)">
+        <div class="draggable-window">
+            <div class="window-header">
+                <div class="window-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                <div class="window-title">compiler.exe</div>
+            </div>
+            <div class="window-content">
+                <span style="color: #f43f5e;">const</span> developer = {<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;skills: [<span style="color: #eab308;">"Java", "Frontend", "Basketball"</span>],<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;character: <span style="color: #eab308;">"Очень скромная"</span>,<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;status: <span style="color: #eab308;">"Уникальная"</span><br>
+                };
+            </div>
+        </div>
+    </div>
+
+    <p>В этой системе загружена <b>Часть 1: Инициализация ядра</b>. Давай просто посмотрим, как она работает.</p>
+    
+    <div style="position:relative; display:inline-block; width: 100%; margin-top:15px;">
+        <div class="ball-underneath" id="ball4" style="top: 2px; left: 43%;" onclick="findBall(this, 4)" ontouchstart="findBall(this, 4)">🏀</div>
+        <div class="draggable-element" data-ball-id="ball4" onmousedown="startDrag(event, this)" ontouchstart="startDrag(event, this)">
+            <button onclick="checkClickOrDrag(event, 1, 2)" ontouchend="checkClickOrDrag(event, 1, 2)">Запустить разбор коммитов</button>
+        </div>
+    </div>
+</div>
+
+<div class="screen" id="scr2">
+    <h2>Анализ багов: Комплекс компиляции</h2>
+    <p>В процессе дебаггинга система обнаружила странный внутренний конфликт: ты почему-то очень критично относишься к своей внешности. Постоянно находишь изъяны и думаешь, что уступаешь другим.</p>
+    <p>Но знаешь, что показывает мой личный код-ревью? Твоя внешность, твоя искренность, то, как ты задумчиво смотришь на экран во время написания лекций — это лучший интерфейс, который я когда-либо видел. Твой перфекционизм прекрасен, но в зеркале ты видишь совсем не то, что вижу я.</p>
+    
+    <div class="ball-underneath" id="ball2" style="top: 350px; left: 43%;" onclick="findBall(this, 2)" ontouchstart="findBall(this, 2)">🏀</div>
+
+    <div class="draggable-element" data-ball-id="ball2" onmousedown="startDrag(event, this)" ontouchstart="startDrag(event, this)">
+        <div class="draggable-window">
+            <div class="window-header">
+                <div class="window-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                <div class="window-title">self_esteem_fix.sh</div>
+            </div>
+            <div class="window-content">
+                <span style="color: #f43f5e;">if</span> (user.selfEsteem &lt;= 50) {<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;throw new <span style="color: #f43f5e;">Error</span>(<span style="color: #eab308;">"Ошибка дешифровки: Ты прекрасна."</span>);<br>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div style="position:relative; display:inline-block; width: 100%; margin-top:15px;">
+        <div class="draggable-element" onmousedown="startDrag(event, this)" ontouchstart="startDrag(event, this)">
+            <button onclick="checkClickOrDrag(event, 2, 3)" ontouchend="checkClickOrDrag(event, 2, 3)">Продолжить логирование</button>
+        </div>
+    </div>
+</div>
+
+<div class="screen" id="scr3">
+    <h2>Спортивный класс: Высокий темп</h2>
+    <p>Саморазвитие — это не только бессонные ночи за ноутбуком. Твоя страсть к баскетболу, то, как ты умеешь концентрироваться на площадке, просчитывать траекторию мяча и паса — это доказывает, что ты умеешь побеждать в любой сфере.</p>
+    <p>Ты совмещаешь преподавание, код и спорт. Пока другие ищут оправдания, ты молча делаешь шаг вперед. Именно это сочетание острого ума Senior-разработчика и характера профессионального игрока делает тебя той, кем я искренне восхищаюсь.</p>
+    
+    <div class="ball-underneath" id="ball3" style="top: 310px; left: 43%;" onclick="findBall(this, 3)" ontouchstart="findBall(this, 3)">🏀</div>
+
+    <div class="draggable-element" data-ball-id="ball3" onmousedown="startDrag(event, this)" ontouchstart="startDrag(event, this)">
+        <div class="draggable-window">
+            <div class="window-header">
+                <div class="window-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                <div class="window-title">basketball_stats.py</div>
+            </div>
+            <div class="window-content">
+                <span style="color: #4ade80;"># Анализ спортивной активности</span><br>
+                <span style="color: #f43f5e;">import</span> basketball as bb<br>
+                print(bb.get_character_trait(<span style="color: #eab308;">"упорство"</span>)) <span style="color: #64748b;"># Выведет: Абсолютное</span>
+            </div>
+        </div>
+    </div>
+
+    <div style="position:relative; display:inline-block; width: 100%; margin-top:15px;">
+        <div class="draggable-element" onmousedown="startDrag(event, this)" ontouchstart="startDrag(event, this)">
+            <button onclick="checkClickOrDrag(event, 3, 4)" ontouchend="checkClickOrDrag(event, 3, 4)">Собрать дашборд статистики</button>
+        </div>
+    </div>
+</div>
+
+<div class="screen" id="scr4">
+    <h2>Итоговая статистика // Часть 1</h2>
+    <p class="center">Система посчитала метрики твоего взаимодействия с этим сайтом:</p>
+    
+    <div class="ball-underneath" id="ball5" style="top: 110px; left: 43%;" onclick="findBall(this, 5)" ontouchstart="findBall(this, 5)">🏀</div>
+
+    <div class="draggable-element" data-ball-id="ball5" onmousedown="startDrag(event, this)" ontouchstart="startDrag(event, this)">
+        <div class="dashboard">
+            <div class="stat-item">
+                <span class="stat-label">Время изучения страниц:</span>
+                <span class="stat-value" id="statTime">0 сек</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Целеустремленность:</span>
+                <span class="stat-value">100% (Senior Level)</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Скрытые баскетбольные мячи:</span>
+                <span class="stat-value" id="statBalls">0 / 5</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Твоя истинная красота:</span>
+                <span class="stat-value">NaN (Выше любых шкал)</span>
+            </div>
+        </div>
+    </div>
+
+    <div id="gameResultText"></div>
+    <div id="actionButtons"></div>
+    
+    <div id="alertMsg" class="alert-success">Лог успешно отправлен в систему! Ожидай активации Части 2... 😉</div>
+
+    <p class="center" style="margin-top: 30px; font-weight: bold; color: var(--text-muted); font-size: 15px;">
+        ПОДПИСКА НА ОБНОВЛЕНИЯ: ПРОДОЛЖЕНИЕ СЛЕДУЕТ.
+    </p>
+</div>
+
+<script>
+let totalBallsFound = 0;
+const ballsTracked = new Set();
+let startTime = Date.now();
+let totalReadingTime = 0;
+let questStage = 1; 
+
+let activeElement = null;
+let offsetX = 0;
+let offsetY = 0;
+let hasDragged = false;
+
+function startDrag(e, element) {
+    activeElement = element;
+    hasDragged = false;
+    
+    let clientX = e.clientX || (e.touches && e.touches[0].clientX);
+    let clientY = e.clientY || (e.touches && e.touches[0].clientY);
+    
+    let styleLeft = parseInt(element.style.left) || 0;
+    let styleTop = parseInt(element.style.top) || 0;
+    offsetX = clientX - styleLeft;
+    offsetY = clientY - styleTop;
+    
+    if (e.type === 'touchstart') {
+        document.addEventListener('touchmove', drag, { passive: false });
+        document.addEventListener('touchend', stopDrag);
+    } else {
+        document.addEventListener('mousemove', drag);
+        document.addEventListener('mouseup', stopDrag);
+    }
+}
+
+function drag(e) {
+    if (!activeElement) return;
+    hasDragged = true;
+    
+    let clientX = e.clientX || (e.touches && e.touches[0].clientX);
+    let clientY = e.clientY || (e.touches && e.touches[0].clientY);
+    
+    activeElement.style.left = (clientX - offsetX) + 'px';
+    activeElement.style.top = (clientY - offsetY) + 'px';
+    
+    let ballId = activeElement.getAttribute('data-ball-id');
+    if (ballId) {
+        let associatedBall = document.getElementById(ballId);
+        if (associatedBall && window.getComputedStyle(associatedBall).display !== 'none') {
+            associatedBall.classList.add('revealed');
+        }
+    }
+}
+
+function stopDrag(e) {
+    activeElement = null;
+    document.removeEventListener('mousemove', drag);
+    document.removeEventListener('mouseup', stopDrag);
+    document.removeEventListener('touchmove', drag);
+    document.removeEventListener('touchend', stopDrag);
+}
+
+function checkClickOrDrag(e, from, to) {
+    if (hasDragged) {
+        e.stopPropagation();
+        e.preventDefault();
+    } else {
+        changeScreen(from, to);
+    }
+    hasDragged = false;
+}
+
+function changeScreen(from, to) {
+    let now = Date.now();
+    totalReadingTime += Math.round((now - startTime) / 1000);
+    startTime = now;
+
+    let targetFrom = document.getElementById(`scr${from}`);
+    let targetTo = document.getElementById(`scr${to}`);
+    
+    if (targetFrom && targetTo) {
+        targetFrom.classList.remove('active');
+        targetTo.classList.add('active');
+    }
+
+    if (to === 4) {
+        buildStatistics();
+    }
+}
+
+function findBall(element, id) {
+    if (ballsTracked.has(id)) return;
+    ballsTracked.add(id);
+    totalBallsFound++;
+    element.classList.add('found');
+}
+
+function enableBallsForStage() {
+    if (questStage === 2) {
+        document.getElementById('ball1').style.display = 'flex';
+        document.getElementById('ball2').style.display = 'flex';
+        document.getElementById('ball3').style.display = 'flex';
+    } else if (questStage === 3) {
+        document.getElementById('ball4').style.display = 'flex';
+        document.getElementById('ball5').style.display = 'flex';
+    }
+}
+
+function buildStatistics() {
+    document.getElementById('statTime').innerText = totalReadingTime + " сек";
+    document.getElementById('statBalls').innerText = totalBallsFound + " / 5";
+    
+    const resultTextDiv = document.getElementById('gameResultText');
+    const actionButtonsDiv = document.getElementById('actionButtons');
+
+    if (totalBallsFound === 5) {
+        resultTextDiv.innerHTML = `<p class="center" style="color: #4ade80;"><b>Потрясающе! 3-й уровень дешифровки завершен!</b> Ты разгадала абсолютно весь секретный код этого интерфейса, совершила несколько проходов системы и собрала все мячи. Твой уровень упорства — Senior Developer!</p>`;
+        actionButtonsDiv.innerHTML = `<button id="btnContinue" onclick="sendNotification()" ontouchstart="sendNotification()">Завершить исследование</button>`;
+    } 
+    else if (totalBallsFound >= 3 && questStage === 2) {
+        questStage = 3; 
+        enableBallsForStage();
+        resultTextDiv.innerHTML = `<p class="center" style="color: #eab308;"><b>Частичный успех! Раунд 2 завершен.</b> Ты нашла основные пасхалки под окнами кода (${totalBallsFound}/5). Но система обнаружила, что изменение структуры сайта открыло доступ к <b>оставшимся 2 секретным файлам</b>! Они находятся в местах, которые раньше казались обычными.</p>`;
+        actionButtonsDiv.innerHTML = `<button class="secondary" onclick="changeScreen(4, 1)" ontouchstart="changeScreen(4, 1)">Запустить повторный анализ (Раунд 3)</button>`;
+    } 
+    else {
+        questStage = 2; 
+        enableBallsForStage();
+        resultTextDiv.innerHTML = `<p class="center" style="color: #f43f5e;"><b>Пасхалка обнаружена!</b> На страницах этого сайта прямо за элементами интерфейса были скрыты 5 баскетбольных мячей. Ты нашла: <b>${totalBallsFound}</b>.<br><span style="font-size: 13px; color: var(--text-muted); display:block; margin-top:10px;">Запусти повторное сканирование системы. Зажимай пальцем элементы и сдвигай их в сторону, чтобы начать поиски!</span></p>`;
+        actionButtonsDiv.innerHTML = `<button class="secondary" onclick="changeScreen(4, 1)" ontouchstart="changeScreen(4, 1)">Вернуться к коду и искать</button>`;
+    }
+}
+
+function sendNotification() {
+    const rawMessage = `🚀 Квест пройден! Она совершила 3 полных круга на телефоне, нашла абсолютно ВСЕ мячи и ЖДЕТ ПРОДОЛЖЕНИЯ КВЕСТА! \n⏱ Время: ${totalReadingTime} сек.`;
+    const encodedMessage = encodeURIComponent(rawMessage);
+    
+    const img = new Image();
+    img.src = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage?chat_id=${TELEGRAM_CHAT_ID}&text=${encodedMessage}`;
+    
+    document.getElementById('btnContinue').style.display = 'none';
+    document.getElementById('alertMsg').style.display = 'block';
+}
+</script>
+</body>
+</html>
